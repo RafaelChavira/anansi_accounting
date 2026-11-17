@@ -339,6 +339,47 @@ class StandardRecipe extends \yii\db\ActiveRecord
             ->viaTable('ingredient_standard_recipe', ['standard_recipe_id' => 'id']);
     }
 
+    /**
+     * Clasificación sensorial / emocional de la receta (catálogo compartido con los buyer persona).
+     */
+    public function getTasteTraits()
+    {
+        return $this->hasMany(TasteTrait::class, ['id' => 'taste_trait_id'])
+            ->viaTable('standard_recipe_taste_trait', ['standard_recipe_id' => 'id']);
+    }
+
+    /** Valores "t12" de las características guardadas, para precargar el Select2 de la receta. */
+    public function currentTasteTraitValues()
+    {
+        if ($this->isNewRecord) {
+            return [];
+        }
+        $ids = (new Query())->select('taste_trait_id')->from('standard_recipe_taste_trait')
+            ->where(['standard_recipe_id' => $this->id])->column();
+        return array_map(function ($id) {
+            return 't' . $id;
+        }, $ids);
+    }
+
+    /**
+     * Reemplaza la clasificación de la receta por lo que mandó el Select2. Las características
+     * nuevas que escribió el usuario se crean para el negocio de la receta.
+     *
+     * @param array|string|null $values Valores del Select2 ("t12" = existente, texto = nueva).
+     */
+    public function saveTasteTraits($values)
+    {
+        $ids = TasteTrait::resolveIds($values, $this->business_id);
+        $db = static::getDb();
+        $db->createCommand()->delete('standard_recipe_taste_trait', ['standard_recipe_id' => $this->id])->execute();
+        foreach ($ids as $traitId) {
+            $db->createCommand()->insert('standard_recipe_taste_trait', [
+                'standard_recipe_id' => $this->id,
+                'taste_trait_id' => $traitId,
+            ])->execute();
+        }
+    }
+
     public function getIngredientRelations()
     {
         return $this->hasMany(IngredientStandardRecipe::class, ['standard_recipe_id' => 'id']);

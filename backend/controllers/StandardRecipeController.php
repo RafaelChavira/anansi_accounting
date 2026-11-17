@@ -740,6 +740,7 @@ class StandardRecipeController extends Controller
             $this->make(AjaxRequestModelValidator::class, [$model])->validate();
         }
         if ($model->load($post) && $model->save()) {
+            $this->saveTasteTraits($model);
             // Procesar excludeFromCost y costPercentage
             $excludeFromCost = Yii::$app->request->post('excludeFromCost', []);
             $costPercentage = Yii::$app->request->post('costPercentage', []);
@@ -1134,6 +1135,7 @@ public function actionGetSubStandardRecipes()
         }
 
         if ($model->load($post) && $model->save()) {
+            $this->saveTasteTraits($model);
             // Procesar excludeFromCost y costPercentage
             $excludeFromCost = Yii::$app->request->post('excludeFromCost', []);
             $costPercentage = Yii::$app->request->post('costPercentage', []);
@@ -2215,6 +2217,20 @@ public function actionAnalytics($family = 'all', $sort = null, $direction = 'asc
      * @return StandardRecipe the loaded model
      * @throws NotFoundHttpException if the model cannot be found
      */
+    /**
+     * Clasificación sensorial / emocional (opcional). Solo se toca si el formulario la envió
+     * (marcador taste_traits_present), así un guardado desde otro lado no la borra.
+     */
+    protected function saveTasteTraits(StandardRecipe $model)
+    {
+        if ($model->type != StandardRecipe::STANDARD_RECIPE_TYPE_MAIN) {
+            return;
+        }
+        if (Yii::$app->request->post('taste_traits_present')) {
+            $model->saveTasteTraits(Yii::$app->request->post('taste_traits', []));
+        }
+    }
+
     protected function findModel($id)
     {
         if (($model = StandardRecipe::findOne($id)) !== null) {

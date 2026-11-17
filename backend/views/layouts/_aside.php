@@ -53,7 +53,7 @@ if ($currentControllerId == 'standard-recipe') {
 // Verificar si algún elemento dentro de cada menú está activo
 $configBaseActive = in_array($currentControllerId, ['category', 'recipe-category', 'unit-of-measurement', 'business', 'consumption-center']) || ($currentControllerId == 'business' && $action == 'requisition-rules');
 $gestionInsumosActive = in_array($currentControllerId, ['ingredient-stock', 'provider', 'ingredients']);
-$costeoActive = in_array($currentControllerId, ['sub-standard-recipe', 'standard-recipe', 'convoy', 'menu']);
+$costeoActive = in_array($currentControllerId, ['sub-standard-recipe', 'standard-recipe', 'convoy', 'menu', 'buyer-persona']);
 $almacenMovimientosActive = in_array($currentControllerId, ['storage', 'movement', 'price-trend']);
 // Active flag for Centros de consumo inside Configuración Base (also mark active when on requisition rules action)
 $centrosConsumoActive = in_array($currentControllerId, ['consumption-center']) || ($currentControllerId == 'business' && $action == 'requisition-rules');
@@ -222,6 +222,13 @@ $administracionConfiguracionActive = in_array($currentControllerId, ['users', 'b
                             <li class="menu-item <?= $currentControllerId == 'convoy' ? 'active' : '' ?>">
                                 <a href="<?= \yii\helpers\Url::to(['/convoy/index']) ?>" class="menu-link">
                                     <div><?= Yii::t('app', 'Convoy') ?></div>
+                                </a>
+                            </li>
+                        <?php endif; ?>
+                        <?php if ($isAdmin || Yii::$app->user->can('recipe_list')): ?>
+                            <li class="menu-item <?= $currentControllerId == 'buyer-persona' ? 'active' : '' ?>">
+                                <a href="<?= \yii\helpers\Url::to(['/buyer-persona/index']) ?>" class="menu-link">
+                                    <div><?= Yii::t('app', 'Buyer persona') ?></div>
                                 </a>
                             </li>
                         <?php endif; ?>

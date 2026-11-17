@@ -456,6 +456,34 @@ $this->registerJs('window.convoyAmounts = ' . json_encode($convoyAmounts) . ';',
                             </div>
                         </div>
                     <?php endif; ?>
+                    <?php if ($model->type == $model::STANDARD_RECIPE_TYPE_MAIN): ?>
+                        <div class="row mb-3">
+                            <label class="col-sm-3 text-start" for="taste-traits-select">Clasificación sensorial / emocional</label>
+                            <div class="col-sm-9">
+                                <?= Html::hiddenInput('taste_traits_present', 1) ?>
+                                <?= \kartik\select2\Select2::widget([
+                                    'name' => 'taste_traits',
+                                    'value' => $model->currentTasteTraitValues(),
+                                    'data' => \common\models\TasteTrait::selectOptions($model->business_id),
+                                    'options' => [
+                                        'id' => 'taste-traits-select',
+                                        'placeholder' => 'Opcional: basto, picante, tradicional... o escribe una nueva',
+                                        'multiple' => true,
+                                    ],
+                                    'pluginOptions' => [
+                                        'allowClear' => true,
+                                        'tags' => true,
+                                        'tokenSeparators' => [','],
+                                    ],
+                                ]) ?>
+                                <small class="form-text text-muted">
+                                    Opcional. Las mismas características las usan tus
+                                    <a href="<?= \yii\helpers\Url::to(['/buyer-persona/index']) ?>" target="_blank">buyer persona</a>
+                                    para saber qué recetas los atienden.
+                                </small>
+                            </div>
+                        </div>
+                    <?php endif; ?>
                     <div class="pending-field-group" data-field="observation">
                         <?= $form->field($model, 'observation')->hiddenInput(['id' => 'standardrecipe-observation'])->label(null) ?>
                         <div class="obs-toolbar d-flex flex-wrap gap-1 p-1 border border-bottom-0 rounded-top bg-light">
