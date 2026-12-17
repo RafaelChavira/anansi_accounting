@@ -2386,6 +2386,7 @@ public static function importIngredients(Business $business, $fileName)
         $activeWorksheet->setCellValue("N1", "Centro de Consumo");
         $activeWorksheet->setCellValue("O1", "Número de Requisición");
         $activeWorksheet->setCellValue("P1", "Stock Disponible");
+        $activeWorksheet->setCellValue("Q1", "Unidad de medida");
 
         // Si se proporcionan IDs, filtrar por ellos; de lo contrario, exportar todos
         $query = Movement::find()->where(['business_id' => $business->id]);
@@ -2424,6 +2425,7 @@ public static function importIngredients(Business $business, $fileName)
                             $activeWorksheet->setCellValue("N$currentRow", $movement->consumptionCenter ? $movement->consumptionCenter->name : '');
                             $activeWorksheet->setCellValue("O$currentRow", $movement->requisition_number ?? '');
                             $activeWorksheet->setCellValue("P$currentRow", $ingredient->quantity ?? 0);
+                            $activeWorksheet->setCellValue("Q$currentRow", $ingredient->portion_um ?: $ingredient->um);
                             
                             $currentRow++;
                         }
@@ -2474,6 +2476,13 @@ public static function importIngredients(Business $business, $fileName)
                 $activeWorksheet->setCellValue("N$currentRow", $movement->consumptionCenter ? $movement->consumptionCenter->name : '');
                 $activeWorksheet->setCellValue("O$currentRow", '');
                 $activeWorksheet->setCellValue("P$currentRow", $movement->ingredient ? ($movement->ingredient->quantity ?? 0) : '');
+                $movementUm = $movement->um;
+                if (empty($movementUm) && $movement->ingredient) {
+                    $movementUm = $movement->type === Movement::TYPE_INPUT || $movement->type === Movement::TYPE_ORDER
+                        ? $movement->ingredient->um
+                        : ($movement->ingredient->portion_um ?: $movement->ingredient->um);
+                }
+                $activeWorksheet->setCellValue("Q$currentRow", $movementUm ?? '');
                 
                 $currentRow++;
             }
@@ -2498,6 +2507,7 @@ public static function importIngredients(Business $business, $fileName)
         $spreadsheet->getActiveSheet()->getColumnDimension('N')->setAutoSize(true);
         $spreadsheet->getActiveSheet()->getColumnDimension('O')->setAutoSize(true);
         $spreadsheet->getActiveSheet()->getColumnDimension('P')->setAutoSize(true);
+        $spreadsheet->getActiveSheet()->getColumnDimension('Q')->setAutoSize(true);
 
 
         $writer = new Xlsx($spreadsheet);

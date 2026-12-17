@@ -492,6 +492,10 @@ class MovementController extends Controller
             return $this->redirect(['index']);
         }
         
+        if (!$model->canEditRequisition()) {
+            throw new \yii\web\ForbiddenHttpException('Solo un administrador o quien creó la requisición puede editarla.');
+        }
+
         // Verificar que esté en estado "Pendiente"
         if ($model->status !== 'pending') {
             Yii::$app->session->addFlash('error', 'Solo se pueden editar requisiciones en estado "Pendiente".');
