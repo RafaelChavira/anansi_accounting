@@ -413,7 +413,7 @@ function confirmarAjuste() {
     });
 }
 
-$(document).ready(function() {
+document.addEventListener('DOMContentLoaded', function() {
     // Event listeners para cerrar modal
     $('.close').on('click', function() {
         cerrarModalConfirmacion();
@@ -452,7 +452,9 @@ $(document).ready(function() {
     }
     
     // Mostrar/ocultar botón × según el contenido del input
-    $(document).ready(function() {
+    // (jQuery se carga al final del body: esperar a DOMContentLoaded, si no `$` no existe aún
+    // y el error abortaba el resto del script, dejando el selector sin listeners)
+    document.addEventListener('DOMContentLoaded', function() {
         $('#detalle-title-filter').on('input', function() {
             if ($(this).val().length > 0) {
                 $('#clear-detalle-title-btn').show();
@@ -516,8 +518,10 @@ $(document).ready(function() {
     });
     
     // Actualizar el selector después de PJAX
-    $(document).on('pjax:complete', '#inventory-detalle-pjax', function() {
-        const savedPerPage = getPerPageFromStorage();
-        document.getElementById('per-page-selector').value = savedPerPage;
+    document.addEventListener('DOMContentLoaded', function() {
+        $(document).on('pjax:complete', '#inventory-detalle-pjax', function() {
+            const savedPerPage = getPerPageFromStorage();
+            document.getElementById('per-page-selector').value = savedPerPage;
+        });
     });
 </script>

@@ -453,6 +453,17 @@ $business = \common\models\Business::findOne(['id' => $businessData['id']]);
          // Columna de unidad de medida
         $columns[] = [
             'attribute' => 'um',
+            'value' => function ($model) {
+                // Requisiciones: la unidad viene del insumo del item (la requisición no tiene um propia)
+                if ($model->type === 'requisition' && isset($model->_expandedItem)) {
+                    $ing = $model->_expandedItem->ingredient;
+                    return $ing ? ($ing->portion_um ?: $ing->um) : null;
+                }
+                if (empty($model->um) && $model->ingredient) {
+                    return $model->ingredient->portion_um ?: $model->ingredient->um;
+                }
+                return $model->um;
+            },
             'filter' => \yii\bootstrap5\Html::activeDropDownList(
                 $searchModel,
                 'um',
@@ -717,6 +728,9 @@ $business = \common\models\Business::findOne(['id' => $businessData['id']]);
             'update' => function ($url, $model, $key) use ($isConsumptionRequester) {
                 // Para requisiciones: solo permitir editar si está en estado "Pendiente"
                 if ($model->type === \common\models\Movement::TYPE_REQUISITION) {
+                    if (!$model->canEditRequisition()) {
+                        return '';
+                    }
                     if ($model->status === 'pending') {
                         return \yii\bootstrap5\Html::a(
                             '<i class="bx bx-edit-alt"></i>',

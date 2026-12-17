@@ -341,11 +341,99 @@ class Movement extends \yii\db\ActiveRecord
             ]);
             $nextBalance->save();
         }
+        elseif (!empty($changedAttributes)) {
+            $this->syncStockOnUpdate($changedAttributes);
+        }
 
 //        $this->saveProvider();
 
 
         parent::afterSave($insert, $changedAttributes);
+    }
+
+    /**
+     * Al EDITAR una entrada/salida, corrige las existencias (y el precio de la entrada)
+     * con la diferencia contra los valores anteriores. Antes solo se ajustaba al crear.
+     * @param array $old Valores anteriores de los atributos modificados
+     */
+    private function syncStockOnUpdate(array $old)
+    {
+        if (!in_array($this->type, [self::TYPE_INPUT, self::TYPE_OUTPUT], true)) {
+            return;
+        }
+        if (!array_key_exists('quantity', $old) && !array_key_exists('ingredient_id', $old) && !array_key_exists('unit_price', $old)) {
+            return;
+        }
+
+        $oldQty = (float)(array_key_exists('quantity', $old) ? $old['quantity'] : $this->quantity);
+        $oldIngredientId = array_key_exists('ingredient_id', $old) ? $old['ingredient_id'] : $this->ingredient_id;
+        $newQty = (float)$this->quantity;
+
+        // Efecto sobre existencias: entrada suma (cantidad x porciones), salida resta
+        $effect = function ($ingredient, $qty) {
+            if (!$ingredient) {
+                return 0.0;
+            }
+            return $this->type === self::TYPE_INPUT
+                ? $qty * (float)($ingredient->portions_per_unit ?: 1)
+                : -$qty;
+        };
+
+        $oldIngredient = $oldIngredientId ? IngredientStock::findOne($oldIngredientId) : null;
+        if ((int)$oldIngredientId === (int)$this->ingredient_id) {
+            if ($oldIngredient && abs($newQty - $oldQty) > 0.0000001) {
+                $oldIngredient->quantity = (float)$oldIngredient->quantity + $effect($oldIngredient, $newQty) - $effect($oldIngredient, $oldQty);
+                $oldIngredient->save(false);
+            }
+        } else {
+            // Cambió el insumo: quitar el efecto del anterior y aplicarlo al nuevo
+            if ($oldIngredient) {
+                $oldIngredient->quantity = (float)$oldIngredient->quantity - $effect($oldIngredient, $oldQty);
+                $oldIngredient->save(false);
+            }
+            $newIngredient = $this->ingredient_id ? IngredientStock::findOne($this->ingredient_id) : null;
+            if ($newIngredient) {
+                $newIngredient->quantity = (float)$newIngredient->quantity + $effect($newIngredient, $newQty);
+                $newIngredient->save(false);
+            }
+        }
+
+        // Valoración: corregir el precio histórico generado por la entrada original
+        if ($this->type === self::TYPE_INPUT && array_key_exists('unit_price', $old) && $oldIngredient && (int)$oldIngredientId === (int)$this->ingredient_id) {
+            $oldUnitPrice = (float)$old['unit_price'];
+            $day = date('Y-m-d', strtotime($this->created_at));
+            $prices = StockPrice::find()->where(['stock_id' => $oldIngredient->id, 'date' => $day])->orderBy(['id' => SORT_DESC])->all();
+            foreach ($prices as $sp) {
+                if (abs((float)$sp->unit_price - $oldUnitPrice) < 0.0001) {
+                    $sp->price = $this->unit_price;
+                    $sp->unit_price = $this->unit_price;
+                    if ($oldIngredient->yield && $oldIngredient->yield > 0) {
+                        $sp->unit_price_yield = $this->unit_price / ($oldIngredient->yield / 100);
+                    }
+                    if ($this->unit_price && $oldIngredient->portions_per_unit > 0) {
+                        $sp->adjusted_price = round($this->unit_price / $oldIngredient->portions_per_unit, 4);
+                    }
+                    $sp->save(false);
+                    break;
+                }
+            }
+        }
+    }
+
+    /**
+     * Quién puede editar una requisición: administradores/propietarios/gerentes o quien la creó
+     * (el jefe del centro de consumo). El almacenista solo surte, no edita lo solicitado.
+     */
+    public function canEditRequisition()
+    {
+        if (Yii::$app->user->isGuest) {
+            return false;
+        }
+        $user = Yii::$app->user;
+        if ($user->can('manage_account') || $user->can('admin') || $user->can('administrator')) {
+            return true;
+        }
+        return !empty($this->requested_by_user_id) && (int)$this->requested_by_user_id === (int)$user->id;
     }
 
     /**
