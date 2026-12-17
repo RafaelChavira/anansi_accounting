@@ -1770,6 +1770,9 @@ public static function importIngredients(Business $business, $fileName)
 
         $movementsData = [];
         $errors = [];
+        $warnings = [];
+        $blankRows = 0;
+        $filledRows = 0;
 
         $rowIterator = $spreadsheet->getActiveSheet()->getRowIterator(2); // Empezar desde la fila 2 (datos)
         
@@ -1779,24 +1782,48 @@ public static function importIngredients(Business $business, $fileName)
             
             // Obtener valores de las columnas principales para verificar si la fila tiene datos
             $cells = [];
+            $rowIsBlank = true;
             foreach ($cellIterator as $cell) {
-                $cells[] = trim($cell->getValue());
+                $raw = $cell->getValue();
+                $value = is_scalar($raw) || $raw === null ? trim((string)$raw) : trim((string)$cell->getFormattedValue());
+                $cells[] = $value;
+                // Las fórmulas de la plantilla (cols. C, L, M) vienen pre-llenadas en filas vacías;
+                // no cuentan como "dato" del usuario.
+                if ($value !== '' && strpos($value, '=') !== 0) {
+                    $rowIsBlank = false;
+                }
             }
-            
+
+            // Fila totalmente vacía: se omite, pero NO se detiene la lectura
+            // (antes un renglón vacío/incompleto cortaba el resto del archivo en silencio).
+            if ($rowIsBlank) {
+                $blankRows++;
+                continue;
+            }
+            $filledRows++;
+
             $tipoMovimiento = $cells[0]; // Columna A
-            $fecha = $cells[1]; // Columna B  
             $insumo = $cells[2]; // Columna C
             $clave = $cells[3]; // Columna D
-            $cantidad = $cells[8]; // Columna I
-            
-            // Verificar si la fila tiene datos mínimos necesarios
-            $hasMinimumData = !empty($tipoMovimiento) && 
-                             (!empty($insumo) || !empty($clave)) && 
-                             !empty($cantidad);
-            
-            if (!$hasMinimumData) {
-                // Si no tiene los datos mínimos, salir del bucle (fin de datos)
-                break;
+
+            // Cantidad (col. I): si es fórmula, tomar el valor calculado
+            $cantidadCell = $row->getWorksheet()->getCell('I' . $rowNumber);
+            try {
+                $cantidadRaw = $cantidadCell->getCalculatedValue();
+            } catch (\Throwable $e) {
+                $cantidadRaw = $cantidadCell->getValue();
+            }
+            $cantidad = is_numeric($cantidadRaw) ? (float)$cantidadRaw
+                : (is_string($cantidadRaw) ? (float)str_replace(',', '.', trim($cantidadRaw)) : 0);
+
+            // Fila con datos pero incompleta: se reporta y se continúa con las demás
+            $missing = [];
+            if ($tipoMovimiento === '') { $missing[] = 'Movimiento (A)'; }
+            if ($insumo === '' && $clave === '') { $missing[] = 'Insumo (C)'; }
+            if ($cantidad <= 0) { $missing[] = 'Cantidad mayor a 0 (I)'; }
+            if (!empty($missing)) {
+                $errors[] = "Fila $rowNumber: no se importó, falta o es inválido: " . implode(', ', $missing);
+                continue;
             }
             
             $data = [];
@@ -1818,29 +1845,36 @@ public static function importIngredients(Business $business, $fileName)
                 $cellIterator->next();
                 
                 // B - Fecha
-                try {
-                    $dateValue = $cellIterator->current()->getValue();
-                    $currentTime = date('H:i:s'); // Hora actual del momento de importación
-                    
-                    if (is_numeric($dateValue)) {
-                        $createdAt = \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject($dateValue);
-                        $data['created_at'] = $createdAt->format('Y-m-d') . ' ' . $currentTime;
-                    } else if (!empty($dateValue)) {
-                        // Si no es numérico, intentar parsear como string de fecha
-                        $parsedDate = date('Y-m-d', strtotime($dateValue));
-                        $data['created_at'] = $parsedDate . ' ' . $currentTime;
-                    } else {
-                        // Si está vacío, usar fecha y hora actuales
-                        $data['created_at'] = date('Y-m-d H:i:s');
+                $dateCell = $cellIterator->current();
+                $rawDate = $dateCell->getValue();
+                if (is_string($rawDate) && strpos($rawDate, '=') === 0) {
+                    try {
+                        $rawDate = $dateCell->getCalculatedValue();
+                    } catch (\Throwable $e) {
+                        $rawDate = null;
                     }
-                } catch (\Exception $e) {
-                    $errors[] = "Fila $rowNumber: Error en formato de fecha";
-                    $data['created_at'] = date('Y-m-d H:i:s'); // Fecha y hora actuales por defecto
                 }
+                $parsedDay = self::parseImportDate($rawDate);
+                if ($parsedDay === false) {
+                    $shown = is_scalar($rawDate) ? (string)$rawDate : '';
+                    $errors[] = "Fila $rowNumber: no se importó, la fecha \"$shown\" no es válida (usa el formato año-mes-día, ej. 2026-12-14)";
+                    continue;
+                }
+                $data['created_at'] = ($parsedDay ?: date('Y-m-d')) . ' ' . date('H:i:s');
                 $cellIterator->next();
-               
+
                 // C - Insumo (nombre)
-                $data['ingredient_name'] = trim($cellIterator->current()->getValue());
+                $ingredientCell = $cellIterator->current();
+                $ingredientNameValue = $ingredientCell->getValue();
+                if (is_string($ingredientNameValue) && strpos($ingredientNameValue, '=') === 0) {
+                    // Fórmula (VLOOKUP por clave): usar el valor calculado
+                    try {
+                        $ingredientNameValue = $ingredientCell->getCalculatedValue();
+                    } catch (\Throwable $e) {
+                        $ingredientNameValue = '';
+                    }
+                }
+                $data['ingredient_name'] = trim((string)$ingredientNameValue);
                 $cellIterator->next();
                 
                 // D - Clave
@@ -1930,7 +1964,7 @@ public static function importIngredients(Business $business, $fileName)
                 $cellIterator->next();
                 
                 // I - Cantidad (para ambos tipos)
-                $data['quantity'] = $cellIterator->current()->getValue();
+                $data['quantity'] = $cantidad;
                 $cellIterator->next();
                 
                 // J - Precio de Compra (solo para entradas)
@@ -2083,6 +2117,10 @@ public static function importIngredients(Business $business, $fileName)
             unset($movement['row_number']);
             
             if ($ingredient) {
+                // Avisar cuando el insumo se asignó por coincidencia aproximada y no exacta
+                if (mb_strtolower(trim($ingredient->ingredient)) !== mb_strtolower($cleanIngredientName)) {
+                    $warnings[] = "Fila $rowNumber: \"$originalIngredientName\" se asignó al insumo \"{$ingredient->ingredient}\" por coincidencia aproximada; verifica que sea el correcto";
+                }
                 $movement['ingredient_id'] = $ingredient->id;
                 
                 // Asegurarse de que um esté definido desde el ingrediente
@@ -2117,54 +2155,49 @@ public static function importIngredients(Business $business, $fileName)
             }
         }
 
-        // Caché de stock disponible por ingrediente (para validar múltiples salidas del mismo insumo)
-        $stockCache = [];
-        
+        // Antiduplicados: al recargar una plantilla ya procesada (total o parcialmente) se omiten
+        // los movimientos que ya existen en BD (mismo día, tipo, insumo, cantidad, centro/proveedor).
+        // La comparación es por conteo: si el archivo trae 2 renglones idénticos y en BD hay 1,
+        // se importa solo el segundo.
+        $skippedDuplicates = 0;
+        $existingCounts = [];
+        if (!empty($processedMovements)) {
+            $dates = array_map(function ($m) { return substr($m['created_at'], 0, 10); }, $processedMovements);
+            $ingredientIds = array_values(array_unique(array_column($processedMovements, 'ingredient_id')));
+            $existing = Movement::find()
+                ->where(['business_id' => $business->id])
+                ->andWhere(['type' => [Movement::TYPE_INPUT, Movement::TYPE_OUTPUT]])
+                ->andWhere(['ingredient_id' => $ingredientIds])
+                ->andWhere(['>=', 'created_at', min($dates) . ' 00:00:00'])
+                ->andWhere(['<=', 'created_at', max($dates) . ' 23:59:59'])
+                ->asArray()
+                ->all();
+            foreach ($existing as $ex) {
+                $sig = self::movementSignature($ex);
+                $existingCounts[$sig] = ($existingCounts[$sig] ?? 0) + 1;
+            }
+        }
+        $seenCounts = [];
+
         $transaction = \Yii::$app->db->beginTransaction();
         try {
             foreach ($processedMovements as $movementData) {
 
-                // Validar stock disponible para salidas antes de guardar
-                if ($movementData['type'] === Movement::TYPE_OUTPUT) {
-                    $ingredientId = $movementData['ingredient_id'];
-
-                    // Cargar stock actual si no está en caché
-                    if (!isset($stockCache[$ingredientId])) {
-                        $ing = IngredientStock::findOne($ingredientId);
-                        $stockCache[$ingredientId] = $ing ? (float)$ing->quantity : 0;
-                    }
-
-                    $stockDisponible = $stockCache[$ingredientId];
-                    $cantidadSolicitada = (float)$movementData['quantity'];
-
-                    if ($stockDisponible < $cantidadSolicitada) {
-                        $ing = IngredientStock::findOne($ingredientId);
-                        $nombreInsumo = $ing ? $ing->ingredient : "ID $ingredientId";
-                        $errors[] = "Fila {$movementData['row_number_ref']}: Salida de \"$nombreInsumo\" no importada — stock insuficiente (disponible: $stockDisponible, solicitado: $cantidadSolicitada)";
-                        continue;
-                    }
-
-                    // Descontar del caché para las siguientes filas del mismo insumo
-                    $stockCache[$ingredientId] -= $cantidadSolicitada;
+                $sig = self::movementSignature($movementData);
+                $seenCounts[$sig] = ($seenCounts[$sig] ?? 0) + 1;
+                if ($seenCounts[$sig] <= ($existingCounts[$sig] ?? 0)) {
+                    $skippedDuplicates++;
+                    continue;
                 }
 
                 // Quitar campo interno antes de pasar al modelo
                 unset($movementData['row_number_ref']);
                 $movement = new Movement($movementData);
                 // El tipo ya viene definido desde el Excel en $movementData['type']
-                
+                // (las salidas con stock insuficiente SÍ se importan: el sistema permite inventario negativo)
+
                 if ($movement->save()) {
                     $savedCount++;
-
-                    // Actualizar caché de stock para entradas (suman stock)
-                    // para que las salidas posteriores del mismo insumo vean el stock correcto
-                    if ($movementData['type'] === Movement::TYPE_INPUT) {
-                        $ingredientId = $movementData['ingredient_id'];
-                        $ing = IngredientStock::findOne($ingredientId);
-                        if (isset($stockCache[$ingredientId])) {
-                            $stockCache[$ingredientId] = $ing ? (float)$ing->quantity : $stockCache[$ingredientId];
-                        }
-                    }
                 } else {
                     $validationErrors = [];
                     foreach ($movement->errors as $field => $fieldErrors) {
@@ -2204,8 +2237,77 @@ public static function importIngredients(Business $business, $fileName)
         return [
             'success' => true,
             'saved_count' => $savedCount,
+            'skipped_duplicates' => $skippedDuplicates,
+            'rows_read' => $filledRows,
+            'blank_rows' => $blankRows,
+            'warnings' => $warnings,
             'errors' => $errors
         ];
+    }
+
+    /**
+     * Convierte el valor de la celda de fecha a 'Y-m-d'.
+     * Devuelve null si está vacío (se usará hoy) o false si es inválida/fuera de rango.
+     */
+    private static function parseImportDate($value)
+    {
+        if ($value === null || trim((string)$value) === '') {
+            return null;
+        }
+        $dt = null;
+        try {
+            if (is_numeric($value)) {
+                // Serial de Excel razonable (años ~2000-2100)
+                if ($value < 36526 || $value > 73415) {
+                    return false;
+                }
+                $dt = \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject($value);
+            } else {
+                $str = trim((string)$value);
+                if (preg_match('/\d{5,}/', $str)) {
+                    return false;
+                }
+                foreach (['Y-m-d', 'Y-n-j', 'd/m/Y', 'j/n/Y', 'd-m-Y', 'j-n-Y', 'Y/m/d'] as $fmt) {
+                    $d = \DateTime::createFromFormat('!' . $fmt, $str);
+                    $err = \DateTime::getLastErrors();
+                    if ($d && (!$err || ($err['warning_count'] == 0 && $err['error_count'] == 0))) {
+                        $dt = $d;
+                        break;
+                    }
+                }
+                if (!$dt) {
+                    $ts = strtotime($str);
+                    if ($ts === false) {
+                        return false;
+                    }
+                    $dt = (new \DateTime())->setTimestamp($ts);
+                }
+            }
+        } catch (\Throwable $e) {
+            return false;
+        }
+        $year = (int)$dt->format('Y');
+        if ($year < 2000 || $year > 2100) {
+            return false;
+        }
+        return $dt->format('Y-m-d');
+    }
+
+    /**
+     * Firma para detectar movimientos ya registrados (importación idempotente).
+     * Acepta tanto un array de importación como una fila de BD (asArray).
+     */
+    private static function movementSignature(array $m)
+    {
+        $isInput = $m['type'] === Movement::TYPE_INPUT;
+        return implode('|', [
+            $m['type'],
+            (int)$m['ingredient_id'],
+            substr((string)$m['created_at'], 0, 10),
+            number_format((float)$m['quantity'], 3, '.', ''),
+            $isInput ? mb_strtolower(trim((string)($m['provider'] ?? ''))) : (int)($m['consumption_center_id'] ?? 0),
+            $isInput ? number_format((float)($m['amount'] ?? 0), 2, '.', '') : '',
+        ]);
     }
 
     public static function exportIngredients(Business $business){
