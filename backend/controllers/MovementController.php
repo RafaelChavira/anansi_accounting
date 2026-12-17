@@ -969,38 +969,55 @@ class MovementController extends Controller
 
         $file = UploadedFile::getInstanceByName('movement-file');
 
-        if ($file) {
+        if ($file && $file->error === UPLOAD_ERR_OK) {
             try {
                 $result = ExcelHelper::importMovements($business, $file->tempName);
 
-                $savedCount = $result['saved_count'] ?? 0;
+                $saved = (int)($result['saved_count'] ?? 0);
+                $dups = (int)($result['skipped_duplicates'] ?? 0);
+                $read = (int)($result['rows_read'] ?? 0);
                 $errors = $result['errors'] ?? [];
-                $errorCount = count($errors);
-                $totalRows = $savedCount + $errorCount;
+                $warnings = $result['warnings'] ?? [];
 
-                if ($savedCount > 0) {
-                    $successMsg = '<strong>' . Yii::t('app', 'Importación completada') . '</strong>';
-                    $successMsg .= '<br>' . Yii::t('app', '{count} movimiento(s) importado(s) correctamente.', ['count' => $savedCount]);
-                    if ($errorCount > 0) {
-                        $successMsg .= ' ' . Yii::t('app', '{count} fila(s) no pudieron importarse (ver advertencia abajo).', ['count' => $errorCount]);
-                    }
-                    Yii::$app->session->setFlash('success', $successMsg);
-                } elseif ($errorCount === 0) {
-                    Yii::$app->session->setFlash('warning', Yii::t('app', 'El archivo no contenía movimientos para importar.'));
+                $esc = function ($t) { return htmlspecialchars($t, ENT_QUOTES, 'UTF-8'); };
+                $msg = '<strong>' . ($read === 0 ? 'El archivo no contenía movimientos para importar.' : 'Resumen de la importación') . '</strong>';
+                $msg .= '<ul class="mb-1 mt-1">';
+                $msg .= "<li>Filas con datos leídas: <strong>$read</strong></li>";
+                $msg .= "<li>Movimientos importados: <strong>$saved</strong></li>";
+                if ($dups > 0) {
+                    $msg .= "<li>Ya existían y se omitieron (sin duplicar): <strong>$dups</strong></li>";
                 }
-
                 if (!empty($errors)) {
-                    $warningMsg = '<strong>' . Yii::t('app', '{count} fila(s) no se importaron:', ['count' => $errorCount]) . '</strong><ul class="mb-0 mt-1">';
+                    $msg .= '<li>Filas NO importadas: <strong>' . count($errors) . '</strong></li>';
+                }
+                $msg .= '</ul>';
+                if (!empty($errors)) {
+                    $msg .= '<strong>No se importaron:</strong><ul class="mb-1 mt-1" style="max-height:250px;overflow:auto">';
                     foreach ($errors as $err) {
-                        $warningMsg .= '<li>' . htmlspecialchars($err, ENT_QUOTES, 'UTF-8') . '</li>';
+                        $msg .= '<li>' . $esc($err) . '</li>';
                     }
-                    $warningMsg .= '</ul>';
-                    Yii::$app->session->setFlash('warning', $warningMsg);
+                    $msg .= '</ul>';
+                }
+                if (!empty($warnings)) {
+                    $msg .= '<strong>Revisar:</strong><ul class="mb-0 mt-1" style="max-height:250px;overflow:auto">';
+                    foreach ($warnings as $w) {
+                        $msg .= '<li>' . $esc($w) . '</li>';
+                    }
+                    $msg .= '</ul>';
                 }
 
-            } catch (\Exception $e) {
-                Yii::$app->session->setFlash('error', Yii::t('app', 'Error durante la importación: ') . $e->getMessage());
+                $hasProblems = !empty($errors) || !empty($warnings) || $read === 0;
+                Yii::$app->session->setFlash($hasProblems ? 'warning' : 'success', $msg);
+                Yii::info("Import movimientos business {$business->id}: leídas=$read importadas=$saved duplicadas=$dups errores=" . count($errors), 'import');
+
+            } catch (\Throwable $e) {
+                Yii::error('Import movimientos falló: ' . $e->getMessage() . "\n" . $e->getTraceAsString(), 'import');
+                Yii::$app->session->setFlash('error', '<strong>La importación falló y no se guardó ningún movimiento.</strong><br>'
+                    . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8')
+                    . '<br>Revisa que el archivo sea la plantilla de movimientos (.xlsx) y vuelve a intentarlo; lo ya registrado no se duplicará.');
             }
+        } elseif ($file) {
+            Yii::$app->session->setFlash('error', 'El archivo no se pudo subir (código ' . (int)$file->error . '). Intenta de nuevo; si es muy pesado, avisa a soporte.');
         } else {
             Yii::$app->session->setFlash('error', Yii::t('app', 'No se seleccionó ningún archivo.'));
         }
