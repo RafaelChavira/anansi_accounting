@@ -2365,6 +2365,24 @@ public static function importIngredients(Business $business, $fileName)
         exit(200);
     }
 
+    /**
+     * Unidad en la que está expresada la cantidad de un movimiento.
+     * Salidas y requisiciones van en unidad de uso (portion_um) aunque el registro guarde otra;
+     * entradas y órdenes, en la unidad de compra.
+     */
+    private static function movementUnit($type, $ingredient, $storedUm = null)
+    {
+        $storedUm = trim((string)$storedUm);
+        if (!$ingredient) {
+            return $storedUm;
+        }
+        $purchaseUm = trim((string)$ingredient->um);
+        if ($type === Movement::TYPE_OUTPUT || $type === Movement::TYPE_REQUISITION) {
+            return trim((string)$ingredient->portion_um) ?: ($storedUm ?: $purchaseUm);
+        }
+        return $storedUm ?: $purchaseUm;
+    }
+
     public static function exportMovements(Business $business, $ids = null)
     {
         $spreadsheet = new Spreadsheet();
@@ -2373,20 +2391,20 @@ public static function importIngredients(Business $business, $fileName)
         $activeWorksheet->setCellValue("A1", "Tipo de movimiento");
         $activeWorksheet->setCellValue("B1", "Clave");
         $activeWorksheet->setCellValue("C1", "Insumo");
-        $activeWorksheet->setCellValue("D1", "Fecha");
-        $activeWorksheet->setCellValue("E1", "Proveedor");
-        $activeWorksheet->setCellValue("F1", "Tipo de Pago");
-        $activeWorksheet->setCellValue("G1", "Factura");
-        $activeWorksheet->setCellValue("H1", "Cantidad");
-        $activeWorksheet->setCellValue("I1", "Precio de Compra");
-        $activeWorksheet->setCellValue("J1", "Impuesto");
-        $activeWorksheet->setCellValue("K1", "Precio Unitario");
-        $activeWorksheet->setCellValue("L1", "Total");
-        $activeWorksheet->setCellValue("M1", "Observaciones");
-        $activeWorksheet->setCellValue("N1", "Centro de Consumo");
-        $activeWorksheet->setCellValue("O1", "Número de Requisición");
-        $activeWorksheet->setCellValue("P1", "Stock Disponible");
-        $activeWorksheet->setCellValue("Q1", "Unidad de medida");
+        $activeWorksheet->setCellValue("D1", "Unidad de medida");
+        $activeWorksheet->setCellValue("E1", "Fecha");
+        $activeWorksheet->setCellValue("F1", "Proveedor");
+        $activeWorksheet->setCellValue("G1", "Tipo de Pago");
+        $activeWorksheet->setCellValue("H1", "Factura");
+        $activeWorksheet->setCellValue("I1", "Cantidad");
+        $activeWorksheet->setCellValue("J1", "Precio de Compra");
+        $activeWorksheet->setCellValue("K1", "Impuesto");
+        $activeWorksheet->setCellValue("L1", "Precio Unitario");
+        $activeWorksheet->setCellValue("M1", "Total");
+        $activeWorksheet->setCellValue("N1", "Observaciones");
+        $activeWorksheet->setCellValue("O1", "Centro de Consumo");
+        $activeWorksheet->setCellValue("P1", "Número de Requisición");
+        $activeWorksheet->setCellValue("Q1", "Stock Disponible");
 
         // Si se proporcionan IDs, filtrar por ellos; de lo contrario, exportar todos
         $query = Movement::find()->where(['business_id' => $business->id]);
@@ -2412,20 +2430,20 @@ public static function importIngredients(Business $business, $fileName)
                             $activeWorksheet->setCellValue("A$currentRow", $movement->getFormattedType());
                             $activeWorksheet->setCellValue("B$currentRow", $ingredient->key ?? '');
                             $activeWorksheet->setCellValue("C$currentRow", $ingredient->ingredient ?? '');
-                            $activeWorksheet->setCellValue("D$currentRow", \PhpOffice\PhpSpreadsheet\Shared\Date::dateTimeToExcel(\DateTime::createFromFormat('Y-m-d H:i:s', $movement->created_at)));
-                            $activeWorksheet->setCellValue("E$currentRow", '');
+                            $activeWorksheet->setCellValue("D$currentRow", self::movementUnit($movement->type, $ingredient));
+                            $activeWorksheet->setCellValue("E$currentRow", \PhpOffice\PhpSpreadsheet\Shared\Date::dateTimeToExcel(\DateTime::createFromFormat('Y-m-d H:i:s', $movement->created_at)));
                             $activeWorksheet->setCellValue("F$currentRow", '');
                             $activeWorksheet->setCellValue("G$currentRow", '');
-                            $activeWorksheet->setCellValue("H$currentRow", $item->quantity_requested);
-                            $activeWorksheet->setCellValue("I$currentRow", 0);
+                            $activeWorksheet->setCellValue("H$currentRow", '');
+                            $activeWorksheet->setCellValue("I$currentRow", $item->quantity_requested);
                             $activeWorksheet->setCellValue("J$currentRow", 0);
                             $activeWorksheet->setCellValue("K$currentRow", 0);
                             $activeWorksheet->setCellValue("L$currentRow", 0);
-                            $activeWorksheet->setCellValue("M$currentRow", $movement->observations ?? '');
-                            $activeWorksheet->setCellValue("N$currentRow", $movement->consumptionCenter ? $movement->consumptionCenter->name : '');
-                            $activeWorksheet->setCellValue("O$currentRow", $movement->requisition_number ?? '');
-                            $activeWorksheet->setCellValue("P$currentRow", $ingredient->quantity ?? 0);
-                            $activeWorksheet->setCellValue("Q$currentRow", $ingredient->portion_um ?: $ingredient->um);
+                            $activeWorksheet->setCellValue("M$currentRow", 0);
+                            $activeWorksheet->setCellValue("N$currentRow", $movement->observations ?? '');
+                            $activeWorksheet->setCellValue("O$currentRow", $movement->consumptionCenter ? $movement->consumptionCenter->name : '');
+                            $activeWorksheet->setCellValue("P$currentRow", $movement->requisition_number ?? '');
+                            $activeWorksheet->setCellValue("Q$currentRow", $ingredient->quantity ?? 0);
                             
                             $currentRow++;
                         }
@@ -2435,19 +2453,19 @@ public static function importIngredients(Business $business, $fileName)
                     $activeWorksheet->setCellValue("A$currentRow", $movement->getFormattedType());
                     $activeWorksheet->setCellValue("B$currentRow", '');
                     $activeWorksheet->setCellValue("C$currentRow", 'Sin insumos');
-                    $activeWorksheet->setCellValue("D$currentRow", \PhpOffice\PhpSpreadsheet\Shared\Date::dateTimeToExcel(\DateTime::createFromFormat('Y-m-d H:i:s', $movement->created_at)));
-                    $activeWorksheet->setCellValue("E$currentRow", '');
+                    $activeWorksheet->setCellValue("E$currentRow", \PhpOffice\PhpSpreadsheet\Shared\Date::dateTimeToExcel(\DateTime::createFromFormat('Y-m-d H:i:s', $movement->created_at)));
                     $activeWorksheet->setCellValue("F$currentRow", '');
                     $activeWorksheet->setCellValue("G$currentRow", '');
                     $activeWorksheet->setCellValue("H$currentRow", '');
-                    $activeWorksheet->setCellValue("I$currentRow", 0);
+                    $activeWorksheet->setCellValue("I$currentRow", '');
                     $activeWorksheet->setCellValue("J$currentRow", 0);
                     $activeWorksheet->setCellValue("K$currentRow", 0);
                     $activeWorksheet->setCellValue("L$currentRow", 0);
-                    $activeWorksheet->setCellValue("M$currentRow", $movement->observations ?? '');
-                    $activeWorksheet->setCellValue("N$currentRow", $movement->consumptionCenter ? $movement->consumptionCenter->name : '');
-                    $activeWorksheet->setCellValue("O$currentRow", $movement->requisition_number ?? '');
-                    $activeWorksheet->setCellValue("P$currentRow", '');
+                    $activeWorksheet->setCellValue("M$currentRow", 0);
+                    $activeWorksheet->setCellValue("N$currentRow", $movement->observations ?? '');
+                    $activeWorksheet->setCellValue("O$currentRow", $movement->consumptionCenter ? $movement->consumptionCenter->name : '');
+                    $activeWorksheet->setCellValue("P$currentRow", $movement->requisition_number ?? '');
+                    $activeWorksheet->setCellValue("Q$currentRow", '');
                     
                     $currentRow++;
                 }
@@ -2463,33 +2481,27 @@ public static function importIngredients(Business $business, $fileName)
                     $activeWorksheet->setCellValue("C$currentRow", 'N/A');
                 }
                 
-                $activeWorksheet->setCellValue("D$currentRow", \PhpOffice\PhpSpreadsheet\Shared\Date::dateTimeToExcel(\DateTime::createFromFormat('Y-m-d H:i:s', $movement->created_at)));
-                $activeWorksheet->setCellValue("E$currentRow", $movement->provider ?? '');
-                $activeWorksheet->setCellValue("F$currentRow", $movement->getFormattedPaymentType());
-                $activeWorksheet->setCellValue("G$currentRow", $movement->invoice ?? '');
-                $activeWorksheet->setCellValue("H$currentRow", $movement->quantity ?? '');
-                $activeWorksheet->setCellValue("I$currentRow", $movement->amount ?? 0);
-                $activeWorksheet->setCellValue("J$currentRow", $movement->tax ?? 0);
-                $activeWorksheet->setCellValue("K$currentRow", $movement->unit_price ?? 0);
-                $activeWorksheet->setCellValue("L$currentRow", $movement->total ?? 0);
-                $activeWorksheet->setCellValue("M$currentRow", $movement->observations ?? '');
-                $activeWorksheet->setCellValue("N$currentRow", $movement->consumptionCenter ? $movement->consumptionCenter->name : '');
-                $activeWorksheet->setCellValue("O$currentRow", '');
-                $activeWorksheet->setCellValue("P$currentRow", $movement->ingredient ? ($movement->ingredient->quantity ?? 0) : '');
-                $movementUm = $movement->um;
-                if (empty($movementUm) && $movement->ingredient) {
-                    $movementUm = $movement->type === Movement::TYPE_INPUT || $movement->type === Movement::TYPE_ORDER
-                        ? $movement->ingredient->um
-                        : ($movement->ingredient->portion_um ?: $movement->ingredient->um);
-                }
-                $activeWorksheet->setCellValue("Q$currentRow", $movementUm ?? '');
+                $activeWorksheet->setCellValue("D$currentRow", self::movementUnit($movement->type, $movement->ingredient, $movement->um));
+                $activeWorksheet->setCellValue("E$currentRow", \PhpOffice\PhpSpreadsheet\Shared\Date::dateTimeToExcel(\DateTime::createFromFormat('Y-m-d H:i:s', $movement->created_at)));
+                $activeWorksheet->setCellValue("F$currentRow", $movement->provider ?? '');
+                $activeWorksheet->setCellValue("G$currentRow", $movement->getFormattedPaymentType());
+                $activeWorksheet->setCellValue("H$currentRow", $movement->invoice ?? '');
+                $activeWorksheet->setCellValue("I$currentRow", $movement->quantity ?? '');
+                $activeWorksheet->setCellValue("J$currentRow", $movement->amount ?? 0);
+                $activeWorksheet->setCellValue("K$currentRow", $movement->tax ?? 0);
+                $activeWorksheet->setCellValue("L$currentRow", $movement->unit_price ?? 0);
+                $activeWorksheet->setCellValue("M$currentRow", $movement->total ?? 0);
+                $activeWorksheet->setCellValue("N$currentRow", $movement->observations ?? '');
+                $activeWorksheet->setCellValue("O$currentRow", $movement->consumptionCenter ? $movement->consumptionCenter->name : '');
+                $activeWorksheet->setCellValue("P$currentRow", '');
+                $activeWorksheet->setCellValue("Q$currentRow", $movement->ingredient ? ($movement->ingredient->quantity ?? 0) : '');
                 
                 $currentRow++;
             }
         }
 
-        $spreadsheet->getActiveSheet()->getStyle("I2:L$currentRow")->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_CURRENCY_USD);
-        $spreadsheet->getActiveSheet()->getStyle("D2:D$currentRow")->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_DATE_YYYYMMDD);
+        $spreadsheet->getActiveSheet()->getStyle("J2:M$currentRow")->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_CURRENCY_USD);
+        $spreadsheet->getActiveSheet()->getStyle("E2:E$currentRow")->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_DATE_YYYYMMDD);
 
         $spreadsheet->getActiveSheet()->getColumnDimension('A')->setAutoSize(true);
         $spreadsheet->getActiveSheet()->getColumnDimension('B')->setAutoSize(true);
