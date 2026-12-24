@@ -115,6 +115,23 @@ $business = \common\models\Business::findOne(['id' => $businessData['id']]);
         color: inherit !important;
     }
     
+    /* Requisición parcialmente surtida con saldo pendiente: mismo color en tono claro */
+    .requisition-insufficient-stock.requisition-partial {
+        color: #e4606d !important;
+    }
+    
+    .requisition-available-stock.requisition-partial {
+        color: #4d94ff !important;
+    }
+    
+    .requisition-insufficient-stock.requisition-partial td {
+        background-color: #fff5f6;
+    }
+    
+    .requisition-available-stock.requisition-partial td {
+        background-color: #f3f8ff;
+    }
+    
     /* Contenedor sticky con scroll */
     .sticky-header-container {
         position: relative;
@@ -320,6 +337,43 @@ $business = \common\models\Business::findOne(['id' => $businessData['id']]);
         },
     ];
 
+    // Columna estado de surtido de la requisición
+    $columns[] = [
+        'attribute' => 'status',
+        'label' => 'Estado de surtido',
+        'format' => 'raw',
+        'value' => function ($model) {
+            if ($model->type !== \common\models\Movement::TYPE_REQUISITION) {
+                return '-';
+            }
+            switch ($model->status) {
+                case 'fulfilled':
+                    return '<span class="badge bg-success">Surtida</span>';
+                case 'partially_fulfilled':
+                    return '<span class="badge bg-warning">Parcialmente surtida</span>';
+                case 'cancelled':
+                    return '<span class="badge bg-dark">Cancelada</span>';
+                default:
+                    return '<span class="badge bg-secondary">Sin surtir</span>';
+            }
+        },
+        'filter' => Html::activeDropDownList(
+            $searchModel,
+            'status',
+            [
+                \common\models\MovementSearch::STATUS_FILTER_UNFULFILLED => 'Pendientes por surtir (todas)',
+                'pending' => 'Sin surtir',
+                'partially_fulfilled' => 'Parcialmente surtidas',
+                'fulfilled' => 'Surtidas',
+            ],
+            [
+                'class' => 'form-control form-control-sm',
+                'prompt' => 'Todas'
+            ]
+        ),
+        'contentOptions' => ['style' => 'text-align: center; white-space: nowrap;'],
+    ];
+
     // Columna fecha requerida (después de número de requisición)
     $columns[] = [
         'attribute' => 'required_date',
@@ -436,7 +490,15 @@ $business = \common\models\Business::findOne(['id' => $businessData['id']]);
                 $item = $model->_expandedItem;
                 $val = (float)$item->quantity_requested;
                 $quantity = ($val == floor($val)) ? formatNumber($val, 0) : formatNumber($val, 3);
-                return '<strong>' . $quantity . '</strong>';
+                $html = '<strong>' . $quantity . '</strong>';
+                
+                // Saldo pendiente de las requisiciones surtidas parcialmente
+                $pending = $item->getPendingQuantity();
+                if ($model->status === 'partially_fulfilled' && $pending > 0) {
+                    $html .= '<br><small style="white-space: nowrap;">Pendiente: '
+                        . formatNumber($pending, $pending == floor($pending) ? 0 : 3) . '</small>';
+                }
+                return $html;
             }
 
             // Para otros tipos
@@ -660,24 +722,7 @@ $business = \common\models\Business::findOne(['id' => $businessData['id']]);
         'visible' => true,
     ];
 
-    // Estado (solo para requisiciones/consumption_requester)
     if ($isConsumptionRequester) {
-        $columns[] = [
-            'attribute' => 'status',
-            'label' => 'Estado',
-            'value' => function($model) {
-                if ($model->status === 'fulfilled') {
-                    return '<span class="badge bg-success">Surtida</span>';
-                } elseif ($model->status === 'partially_fulfilled') {
-                    return '<span class="badge bg-warning">Parcialmente Surtida</span>';
-                } else {
-                    return '<span class="badge bg-secondary">Pendiente</span>';
-                }
-            },
-            'format' => 'raw',
-            'contentOptions' => ['style' => 'text-align: center;'],
-        ];
-        
         // Estado de tiempo (solo para requisiciones)
         $columns[] = [
             'attribute' => 'requisition_time_status',
@@ -876,28 +921,10 @@ $business = \common\models\Business::findOne(['id' => $businessData['id']]);
                 return [];
             }
             
-            // Si la requisición ya fue surtida (tiene salida), mostrar en negro (sin clase especial)
-            if ($model->status === 'fulfilled' || $model->status === 'partially_fulfilled') {
-                return [];
-            }
-            
-            // Si es una fila expandida con un item específico
+            // Fila de un insumo de la requisición: color según el stock para lo que falta por surtir
             if (isset($model->_expandedItem)) {
-                $item = $model->_expandedItem;
-                $ingredient = $item->ingredient;
-                
-                if ($ingredient) {
-                    $availableStock = $ingredient->quantity ?? 0;
-                    $requestedQuantity = $item->quantity_requested;
-                    
-                    // Rojo si no hay suficiente stock
-                    if ($availableStock < $requestedQuantity) {
-                        return ['class' => 'requisition-insufficient-stock'];
-                    }
-                    
-                    // Azul si hay suficiente stock
-                    return ['class' => 'requisition-available-stock'];
-                }
+                $class = $model->_expandedItem->getStockRowClass($model);
+                return $class !== '' ? ['class' => $class] : [];
             }
             
             return [];

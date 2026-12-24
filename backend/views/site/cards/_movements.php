@@ -183,6 +183,23 @@ $this->registerCss("
     .requisition-available-stock td {
         color: inherit !important;
     }
+    
+    /* Requisición parcialmente surtida con saldo pendiente: mismo color en tono claro */
+    .requisition-insufficient-stock.requisition-partial {
+        color: #e4606d !important;
+    }
+    
+    .requisition-available-stock.requisition-partial {
+        color: #4d94ff !important;
+    }
+    
+    .requisition-insufficient-stock.requisition-partial td {
+        background-color: #fff5f6;
+    }
+    
+    .requisition-available-stock.requisition-partial td {
+        background-color: #f3f8ff;
+    }
 ");
 ?>
 
@@ -269,20 +286,8 @@ $this->registerCss("
                                 foreach ($items as $index => $item):
                                     $ingredient = $item->ingredient;
                                     
-                                    // Determinar clase de color según disponibilidad de stock
-                                    $rowClass = '';
-                                    if ($movement->status !== 'fulfilled' && $movement->status !== 'partially_fulfilled') {
-                                        if ($ingredient) {
-                                            $availableStock = $ingredient->quantity ?? 0;
-                                            $requestedQuantity = $item->quantity_requested;
-                                            
-                                            if ($availableStock < $requestedQuantity) {
-                                                $rowClass = 'requisition-insufficient-stock';
-                                            } else {
-                                                $rowClass = 'requisition-available-stock';
-                                            }
-                                        }
-                                    }
+                                    // Color según disponibilidad de stock para lo que falta por surtir
+                                    $rowClass = $item->getStockRowClass($movement);
                                     ?>
                                     <tr class="<?= $rowClass ?>">
                                         <td>
