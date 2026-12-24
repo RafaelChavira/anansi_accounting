@@ -214,6 +214,44 @@ class RequisitionItem extends ActiveRecord
     }
 
     /**
+     * Saldo pendiente por surtir (0 si ya se surtió; se ignoran diferencias de redondeo)
+     *
+     * @return float
+     */
+    public function getPendingQuantity()
+    {
+        $pending = (float)$this->quantity_requested - (float)$this->quantity_fulfilled;
+        return $pending > 0.01 ? $pending : 0.0;
+    }
+
+    /**
+     * Clase CSS de la fila según el stock disponible para cubrir lo que falta por surtir:
+     * rojo (insuficiente) o azul (disponible), en tono claro si la requisición ya se surtió
+     * parcialmente. Vacía si no queda nada por surtir.
+     *
+     * @param Movement $requisition
+     * @return string
+     */
+    public function getStockRowClass(Movement $requisition)
+    {
+        if (in_array($requisition->status, ['fulfilled', 'cancelled'], true) || !$this->ingredient) {
+            return '';
+        }
+
+        $isPartial = $requisition->status === 'partially_fulfilled';
+        $needed = $isPartial ? $this->getPendingQuantity() : (float)$this->quantity_requested;
+        if ($needed <= 0) {
+            return '';
+        }
+
+        $class = (float)$this->ingredient->quantity < $needed
+            ? 'requisition-insufficient-stock'
+            : 'requisition-available-stock';
+
+        return $isPartial ? $class . ' requisition-partial' : $class;
+    }
+
+    /**
      * Verificar si el item fue entregado completamente
      * 
      * @return bool

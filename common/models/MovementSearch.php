@@ -11,6 +11,9 @@ use common\models\Movement;
  */
 class MovementSearch extends Movement
 {
+    /** Valor del filtro de estado que agrupa requisiciones sin surtir y parcialmente surtidas */
+    const STATUS_FILTER_UNFULFILLED = 'unfulfilled';
+
     public $name;
     public $consumption_center_id;
     public $category_id; // Filtro por familia/categoría
@@ -180,6 +183,17 @@ class MovementSearch extends Movement
             ->andFilterWhere(['like', 'movement.observations', $this->observations])
             ->andFilterWhere(['like', 'movement.requisition_number', $this->requisition_number])
             ->andFilterWhere(['movement.urgency' => $this->urgency]);
+
+        // Filtro por estado de surtido: solo aplica a requisiciones, los demás tipos también
+        // tienen status en la tabla (valor por defecto) y no deben aparecer
+        if (!empty($this->status)) {
+            $query->andWhere([
+                'movement.type' => Movement::TYPE_REQUISITION,
+                'movement.status' => $this->status === self::STATUS_FILTER_UNFULFILLED
+                    ? ['pending', 'partially_fulfilled']
+                    : $this->status,
+            ]);
+        }
 
         // Filtro por nombre del ingrediente
         // Para movimientos normales, filtrar directamente
