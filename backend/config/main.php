@@ -16,6 +16,8 @@ return [
     'basePath' => dirname(__DIR__),
     'controllerNamespace' => 'backend\controllers',
     'bootstrap' => ['log'],
+    // El servidor corre en UTC: cada petición usa la zona horaria del negocio
+    'on beforeRequest' => [\backend\components\BusinessTimeZone::class, 'apply'],
     'name' => $params['appName'],
     'modules' => [
         'user' => [
