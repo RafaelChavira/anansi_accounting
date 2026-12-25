@@ -779,6 +779,23 @@ class Movement extends \yii\db\ActiveRecord
     }
     
     /**
+     * Estado de surtido de la fila del listado. En una requisición parcialmente surtida, los
+     * insumos sin saldo pendiente cuentan como surtidos y solo los que faltan siguen parciales.
+     *
+     * @return string|null
+     */
+    public function getRowFulfillmentStatus()
+    {
+        if ($this->status === 'partially_fulfilled'
+            && $this->_expandedItem !== null
+            && $this->_expandedItem->getPendingQuantity() <= 0
+        ) {
+            return 'fulfilled';
+        }
+        return $this->status;
+    }
+
+    /**
      * IMPORTANTE: Las requisiciones a futuro NO descuentan inventario
      * Solo las salidas (OUTPUT) descuentan inventario
      */

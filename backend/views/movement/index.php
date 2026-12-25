@@ -302,7 +302,9 @@ $business = \common\models\Business::findOne(['id' => $businessData['id']]);
                 if ($model->type === \common\models\Movement::TYPE_ORDER) {
                     return $type . ' <span class="badge bg-info ms-1">Convertible a entrada</span>';
                 }
-                if ($model->type === \common\models\Movement::TYPE_REQUISITION) {
+                if ($model->type === \common\models\Movement::TYPE_REQUISITION
+                    && !in_array($model->getRowFulfillmentStatus(), ['fulfilled', 'cancelled'], true)
+                ) {
                     return $type . ' <span class="badge bg-warning ms-1">Convertible a salida</span>';
                 }
                 return $type;
@@ -346,7 +348,7 @@ $business = \common\models\Business::findOne(['id' => $businessData['id']]);
             if ($model->type !== \common\models\Movement::TYPE_REQUISITION) {
                 return '-';
             }
-            switch ($model->status) {
+            switch ($model->getRowFulfillmentStatus()) {
                 case 'fulfilled':
                     return '<span class="badge bg-success">Surtida</span>';
                 case 'partially_fulfilled':
@@ -836,8 +838,8 @@ $business = \common\models\Business::findOne(['id' => $businessData['id']]);
                 }
                 // Mostrar botón de convertir para requisiciones (a salidas)
                 if ($model->type === \common\models\Movement::TYPE_REQUISITION) {
-                    // Solo mostrar botón si NO está completamente surtida
-                    if ($model->status !== 'fulfilled') {
+                    // Solo mostrar botón si el insumo de la fila NO está completamente surtido
+                    if ($model->getRowFulfillmentStatus() !== 'fulfilled') {
                         return \yii\bootstrap5\Html::a(
                             '<i class="bx bx-transfer-alt"></i>',
                             ['view', 'id' => $model->id],
@@ -855,7 +857,7 @@ $business = \common\models\Business::findOne(['id' => $businessData['id']]);
                             '<i class="bx bx-check-circle"></i>',
                             [
                                 'class' => 'text-success ms-2',
-                                'title' => 'Requisición completamente surtida',
+                                'title' => $model->status === 'fulfilled' ? 'Requisición completamente surtida' : 'Insumo completamente surtido',
                                 'data-bs-toggle' => 'tooltip',
                                 'data-bs-placement' => 'top',
                                 'style' => 'cursor: default;'

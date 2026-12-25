@@ -186,12 +186,19 @@ class MovementSearch extends Movement
 
         // Filtro por estado de surtido: solo aplica a requisiciones, los demás tipos también
         // tienen status en la tabla (valor por defecto) y no deben aparecer
+        $rowStatuses = [];
         if (!empty($this->status)) {
+            $rowStatuses = $this->status === self::STATUS_FILTER_UNFULFILLED
+                ? ['pending', 'partially_fulfilled']
+                : [$this->status];
+            // Las parcialmente surtidas también pueden tener insumos ya surtidos; el estado de
+            // cada insumo se filtra después de expandir
+            $queryStatuses = $this->status === 'fulfilled'
+                ? ['fulfilled', 'partially_fulfilled']
+                : $rowStatuses;
             $query->andWhere([
                 'movement.type' => Movement::TYPE_REQUISITION,
-                'movement.status' => $this->status === self::STATUS_FILTER_UNFULFILLED
-                    ? ['pending', 'partially_fulfilled']
-                    : $this->status,
+                'movement.status' => $queryStatuses,
             ]);
         }
 
@@ -248,11 +255,19 @@ class MovementSearch extends Movement
                         
                         $expandedModel = clone $model;
                         $expandedModel->_expandedItem = $item;
+
+                        // Si hay filtro por estado, verificar el estado de este insumo
+                        if ($rowStatuses && !in_array($expandedModel->getRowFulfillmentStatus(), $rowStatuses, true)) {
+                            continue;
+                        }
+
                         $expandedModels[] = $expandedModel;
                     }
                 } else {
                     // Si no tiene items, agregar la requisición vacía solo si no hay filtros activos
-                    if (empty($this->name) && empty($this->category_id)) {
+                    if (empty($this->name) && empty($this->category_id)
+                        && (!$rowStatuses || in_array($model->status, $rowStatuses, true))
+                    ) {
                         $expandedModels[] = $model;
                     }
                 }
