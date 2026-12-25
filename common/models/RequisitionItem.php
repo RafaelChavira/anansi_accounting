@@ -225,6 +225,28 @@ class RequisitionItem extends ActiveRecord
     }
 
     /**
+     * Estado de disponibilidad con el stock actual contra lo que falta por surtir.
+     * availability_status solo refleja el stock del último guardado del item, así que no
+     * considera entradas posteriores; se usa únicamente si ya no queda nada por surtir.
+     *
+     * @param int $businessId
+     * @return string|null
+     */
+    public function getCurrentAvailabilityStatus($businessId)
+    {
+        $pending = $this->getPendingQuantity();
+        if ($pending <= 0) {
+            return $this->availability_status;
+        }
+        if (!$this->ingredient) {
+            return self::STATUS_UNAVAILABLE;
+        }
+
+        $config = RequisitionConfig::getForBusiness($businessId);
+        return $config->calculateAvailability($pending, (float)$this->ingredient->quantity)['status'];
+    }
+
+    /**
      * Clase CSS de la fila según el stock disponible para cubrir lo que falta por surtir:
      * rojo (insuficiente) o azul (disponible), en tono claro si la requisición ya se surtió
      * parcialmente. Vacía si no queda nada por surtir.

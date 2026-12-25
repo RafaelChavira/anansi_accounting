@@ -301,7 +301,7 @@ $this->registerCss("
                                                         Stock: <?= formatNumber($availableStock, 2) ?> | 
                                                         Máx: <?= formatNumber($maxAllowed, 3) ?> (+30%)
                                                     </small>
-                                                    <?php if ($availableStock < $pendingQty || in_array($item->availability_status, ['insufficient', 'unavailable'])): ?>
+                                                    <?php if ($availableStock < $pendingQty): ?>
                                                         <br><small class="text-danger">
                                                             <i class="bx bx-error-circle"></i> Insuficiente
                                                         </small>
@@ -320,7 +320,7 @@ $this->registerCss("
                                                 'insufficient' => ['text' => 'Insuficiente', 'class' => 'danger', 'icon' => '🔴'],
                                                 'unavailable' => ['text' => 'No Disponible', 'class' => 'danger', 'icon' => '🔴'],
                                             ];
-                                            $status = $statusMap[$item->availability_status] ?? ['text' => 'Pendiente', 'class' => 'secondary', 'icon' => '⚪'];
+                                            $status = $statusMap[$item->getCurrentAvailabilityStatus($model->business_id)] ?? ['text' => 'Pendiente', 'class' => 'secondary', 'icon' => '⚪'];
                                             ?>
                                             <span class="badge bg-<?= $status['class'] ?>">
                                                 <?= $status['icon'] ?> <?= $status['text'] ?>
