@@ -144,7 +144,7 @@ $this->params['breadcrumbs'][] = 'Surtir';
                                             style="font-weight: bold;"
                                         />
                                         <small class="text-muted">Máx: <?= formatNumber($pending, 3) ?></small>
-                                        <?php if ($availableStock < $pending || in_array($item->availability_status, ['insufficient', 'unavailable'])): ?>
+                                        <?php if ($availableStock < $pending): ?>
                                             <br><small class="text-danger">
                                                 <i class="bx bx-error-circle"></i> Insuficiente
                                             </small>
