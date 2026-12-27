@@ -376,21 +376,6 @@ $business = \common\models\Business::findOne(['id' => $businessData['id']]);
         'contentOptions' => ['style' => 'text-align: center; white-space: nowrap;'],
     ];
 
-    // Columna fecha requerida (después de número de requisición)
-    $columns[] = [
-        'attribute' => 'required_date',
-        'label' => 'Fecha Requerida',
-        'value' => function($model) {
-            if ($model->type === \common\models\Movement::TYPE_REQUISITION && $model->required_date) {
-                $dt = new \DateTime($model->required_date);
-                return $dt->format('d/m/Y');
-            }
-            return '-';
-        },
-        'contentOptions' => ['style' => 'text-align: center; white-space: nowrap;'],
-        'visible' => true,
-    ];
-
     // Columna urgencia (solo para requisiciones)
     $columns[] = [
         'attribute' => 'urgency',
