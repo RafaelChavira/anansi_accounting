@@ -2041,6 +2041,7 @@ public static function importIngredients(Business $business, $fileName)
 
         // Procesar los datos y buscar ingredientes
         $processedMovements = [];
+        $ingredientNames = [];
         foreach ($movementsData as $movement) {
             $ingredient = null;
             $rowNumber = $movement['row_number'];
@@ -2122,6 +2123,7 @@ public static function importIngredients(Business $business, $fileName)
                     $warnings[] = "Fila $rowNumber: \"$originalIngredientName\" se asignó al insumo \"{$ingredient->ingredient}\" por coincidencia aproximada; verifica que sea el correcto";
                 }
                 $movement['ingredient_id'] = $ingredient->id;
+                $ingredientNames[$ingredient->id] = $ingredient->ingredient;
                 
                 // Asegurarse de que um esté definido desde el ingrediente
                 $movement['um'] = $ingredient->portion_um;
@@ -2156,10 +2158,12 @@ public static function importIngredients(Business $business, $fileName)
         }
 
         // Antiduplicados: al recargar una plantilla ya procesada (total o parcialmente) se omiten
-        // los movimientos que ya existen en BD (mismo día, tipo, insumo, cantidad, centro/proveedor).
+        // los movimientos que ya existen en BD (mismo día, tipo, insumo, cantidad, centro/proveedor
+        // y observaciones; sin estas últimas se confundían con las salidas de requisiciones).
         // La comparación es por conteo: si el archivo trae 2 renglones idénticos y en BD hay 1,
         // se importa solo el segundo.
         $skippedDuplicates = 0;
+        $skippedRows = [];
         $existingCounts = [];
         if (!empty($processedMovements)) {
             $dates = array_map(function ($m) { return substr($m['created_at'], 0, 10); }, $processedMovements);
@@ -2187,6 +2191,7 @@ public static function importIngredients(Business $business, $fileName)
                 $seenCounts[$sig] = ($seenCounts[$sig] ?? 0) + 1;
                 if ($seenCounts[$sig] <= ($existingCounts[$sig] ?? 0)) {
                     $skippedDuplicates++;
+                    $skippedRows[] = "Fila {$movementData['row_number_ref']}: {$ingredientNames[$movementData['ingredient_id']]}, cantidad {$movementData['quantity']}";
                     continue;
                 }
 
@@ -2238,6 +2243,7 @@ public static function importIngredients(Business $business, $fileName)
             'success' => true,
             'saved_count' => $savedCount,
             'skipped_duplicates' => $skippedDuplicates,
+            'skipped_rows' => $skippedRows,
             'rows_read' => $filledRows,
             'blank_rows' => $blankRows,
             'warnings' => $warnings,
@@ -2307,6 +2313,7 @@ public static function importIngredients(Business $business, $fileName)
             number_format((float)$m['quantity'], 3, '.', ''),
             $isInput ? mb_strtolower(trim((string)($m['provider'] ?? ''))) : (int)($m['consumption_center_id'] ?? 0),
             $isInput ? number_format((float)($m['amount'] ?? 0), 2, '.', '') : '',
+            mb_strtolower(trim(preg_replace('/\s+/u', ' ', (string)($m['observations'] ?? '')))),
         ]);
     }
 

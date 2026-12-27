@@ -982,6 +982,7 @@ class MovementController extends Controller
                 $read = (int)($result['rows_read'] ?? 0);
                 $errors = $result['errors'] ?? [];
                 $warnings = $result['warnings'] ?? [];
+                $skippedRows = $result['skipped_rows'] ?? [];
 
                 $esc = function ($t) { return htmlspecialchars($t, ENT_QUOTES, 'UTF-8'); };
                 $msg = '<strong>' . ($read === 0 ? 'El archivo no contenía movimientos para importar.' : 'Resumen de la importación') . '</strong>';
@@ -999,6 +1000,14 @@ class MovementController extends Controller
                     $msg .= '<strong>No se importaron:</strong><ul class="mb-1 mt-1" style="max-height:250px;overflow:auto">';
                     foreach ($errors as $err) {
                         $msg .= '<li>' . $esc($err) . '</li>';
+                    }
+                    $msg .= '</ul>';
+                }
+                if (!empty($skippedRows)) {
+                    $msg .= '<strong>Omitidos porque ya hay un movimiento igual ese día (mismo insumo, cantidad, centro o proveedor y observaciones). Si es otro movimiento, cambia sus observaciones y vuelve a cargar el archivo:</strong>'
+                        . '<ul class="mb-1 mt-1" style="max-height:250px;overflow:auto">';
+                    foreach ($skippedRows as $skipped) {
+                        $msg .= '<li>' . $esc($skipped) . '</li>';
                     }
                     $msg .= '</ul>';
                 }
